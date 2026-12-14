@@ -72,10 +72,6 @@ export class SensorProfile {
 
   @Prop({ type: String, default: null })
   hidden_reason!: string | null;
-
-  /** Moderation: single photos taken down, whatever version they appear in. */
-  @Prop({ type: [String], default: [] })
-  hidden_images!: string[];
 }
 
 export const SensorProfileSchema = SchemaFactory.createForClass(SensorProfile);

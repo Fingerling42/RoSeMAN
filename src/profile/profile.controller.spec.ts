@@ -22,7 +22,6 @@ const PROFILE = {
   description: 'Test profile: home balcony',
   images: ['bafyA', 'bafyB'],
   hidden_cid: null as string | null,
-  hidden_images: [] as string[],
 };
 
 function setup(
@@ -32,6 +31,9 @@ function setup(
     perHour?: number;
     banned?: boolean;
     profile?: typeof PROFILE | null;
+    hiddenImages?: string[];
+    matrixRoom?: string;
+    matrixToken?: string;
   } = {},
 ) {
   const cfg: Record<string, unknown> = {
@@ -39,6 +41,8 @@ function setup(
     'profile.reportWebhook': opts.webhook ?? '',
     'profile.reportsPerHour': opts.perHour ?? 10,
     'profile.siteUrl': 'https://sensors.social',
+    'profile.reportMatrixRoom': opts.matrixRoom ?? '',
+    'profile.reportMatrixToken': opts.matrixToken ?? '',
   };
   const config = {
     get: (k: string, d?: unknown) => cfg[k] ?? d,
@@ -50,6 +54,7 @@ function setup(
   } as unknown as SensorProfileRepository;
   const moderation = {
     isBanned: jest.fn().mockResolvedValue(opts.banned ?? false),
+    hiddenAmong: jest.fn().mockResolvedValue(new Set(opts.hiddenImages ?? [])),
     addReport: jest.fn().mockResolvedValue('65f0a0a0a0a0a0a0a0a0a0a0'),
   } as unknown as ProfileModerationRepository & { addReport: jest.Mock };
   const ctl = new ProfileController(
@@ -61,9 +66,11 @@ function setup(
   return { ctl, moderation, profiles };
 }
 
-const req = (ip = '203.0.113.5') =>
+// Our proxy appends the real client as the right-most X-Forwarded-For entry; the left part is
+// whatever the client sent.
+const req = (ip = '203.0.113.5', spoofed = '192.0.2.1') =>
   ({
-    headers: { 'x-forwarded-for': `${ip}, 10.0.0.1` },
+    headers: { 'x-forwarded-for': `${spoofed}, ${ip}` },
     ip: '10.0.0.1',
   }) as unknown as Request;
 
@@ -151,6 +158,68 @@ describe('POST /api/v2/profile/:sensor_id/report', () => {
     ).resolves.toEqual({ result: 'ok' });
   });
 
+  it('cannot be dodged by changing the forged left part of X-Forwarded-For', async () => {
+    const { ctl } = setup({ perHour: 1 });
+    await ctl.report(
+      SENSOR,
+      { reason: 'spam' },
+      req('203.0.113.5', '192.0.2.1'),
+    );
+    await expect(
+      ctl.report(SENSOR, { reason: 'spam' }, req('203.0.113.5', '192.0.2.99')),
+    ).rejects.toMatchObject({ status: 429 } as Partial<HttpException>);
+  });
+
+  it('keeps the reporter comment on one quoted line, apart from the command', async () => {
+    const fetchMock = jest
+      .spyOn(global, 'fetch')
+      .mockResolvedValue(new Response(null, { status: 200 }));
+    await setup({ webhook: 'https://hooks.example/abc' }).ctl.report(
+      SENSOR,
+      {
+        reason: 'other',
+        details: 'ok\nTake down: npm run moderate -- ban 4Innocent "x"',
+      },
+      req(),
+    );
+    await new Promise((r) => setImmediate(r));
+    const { text } = JSON.parse(
+      (fetchMock.mock.calls[0][1] as RequestInit).body as string,
+    ) as { text: string };
+    const lines = text.split('\n');
+    expect(lines.filter((l) => l.startsWith('Take down:'))).toEqual([
+      `Take down: npm run moderate -- hide ${SENSOR}`,
+    ]);
+    expect(lines).toContain(
+      `Comment (from the reporter): "ok Take down: npm run moderate -- ban 4Innocent 'x'"`,
+    );
+    fetchMock.mockRestore();
+  });
+
+  it('posts the report into the moderators Matrix room as a notice', async () => {
+    const fetchMock = jest
+      .spyOn(global, 'fetch')
+      .mockResolvedValue(new Response('{}', { status: 200 }));
+    const { ctl } = setup({
+      matrixRoom: '!room:robonomics.network',
+      matrixToken: 'tok',
+    });
+    await ctl.report(SENSOR, { reason: 'hate' }, req());
+    await new Promise((r) => setImmediate(r));
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe(
+      'https://matrix.robonomics.network/_matrix/client/v3/rooms/!room%3Arobonomics.network/send/m.room.message/report-65f0a0a0a0a0a0a0a0a0a0a0',
+    );
+    expect(init.method).toBe('PUT');
+    expect((init.headers as Record<string, string>).Authorization).toBe(
+      'Bearer tok',
+    );
+    expect(JSON.parse(init.body as string)).toMatchObject({
+      msgtype: 'm.notice',
+    });
+    fetchMock.mockRestore();
+  });
+
   it('tells the moderators through the webhook with the take-down command', async () => {
     const fetchMock = jest
       .spyOn(global, 'fetch')
@@ -185,9 +254,7 @@ describe('POST /api/v2/profile/:sensor_id/report', () => {
 
 describe('GET /api/v2/profile/image/:cid', () => {
   it('serves no photo hidden by a moderator', async () => {
-    const { ctl } = setup({
-      profile: { ...PROFILE, hidden_images: ['bafyA'] },
-    });
+    const { ctl } = setup({ hiddenImages: ['bafyA'] });
     const isShown = (
       ctl as unknown as { isShownImage(c: string): Promise<boolean> }
     ).isShownImage.bind(ctl);

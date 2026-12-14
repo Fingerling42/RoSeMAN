@@ -6,6 +6,10 @@ import {
   type ProfileBanDocument,
 } from '../schemas/profile-ban.schema.js';
 import {
+  ProfileHiddenImage,
+  type ProfileHiddenImageDocument,
+} from '../schemas/profile-hidden-image.schema.js';
+import {
   ProfileReport,
   type ProfileReportDocument,
   type ProfileReportReason,
@@ -33,7 +37,32 @@ export class ProfileModerationRepository {
     private readonly reports: Model<ProfileReportDocument>,
     @InjectModel(ProfileBan.name)
     private readonly bans: Model<ProfileBanDocument>,
+    @InjectModel(ProfileHiddenImage.name)
+    private readonly hiddenImages: Model<ProfileHiddenImageDocument>,
   ) {}
+
+  /** cid must already be a normalized CIDv1 string. */
+  async hideImage(cid: string): Promise<void> {
+    await this.hiddenImages.updateOne(
+      { cid },
+      { $set: { cid } },
+      { upsert: true },
+    );
+  }
+
+  async unhideImage(cid: string): Promise<boolean> {
+    return (await this.hiddenImages.deleteOne({ cid })).deletedCount > 0;
+  }
+
+  /** Which of these CIDs are taken down. */
+  async hiddenAmong(cids: string[]): Promise<Set<string>> {
+    if (!cids.length) return new Set();
+    const rows = await this.hiddenImages
+      .find({ cid: { $in: cids } }, { cid: 1 })
+      .lean<{ cid: string }[]>()
+      .exec();
+    return new Set(rows.map((r) => r.cid));
+  }
 
   async addReport(report: NewProfileReport): Promise<string> {
     const doc = await this.reports.create(report);

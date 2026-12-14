@@ -47,6 +47,10 @@ import { SubscriptionRepository } from './repositories/subscription.repository.j
 import { ProfileModerationRepository } from './repositories/profile-moderation.repository.js';
 import { ProfileBan, ProfileBanSchema } from './schemas/profile-ban.schema.js';
 import {
+  ProfileHiddenImage,
+  ProfileHiddenImageSchema,
+} from './schemas/profile-hidden-image.schema.js';
+import {
   ProfileReport,
   ProfileReportSchema,
 } from './schemas/profile-report.schema.js';
@@ -74,6 +78,7 @@ import {
       { name: Subscription.name, schema: SubscriptionSchema },
       { name: ProfileReport.name, schema: ProfileReportSchema },
       { name: ProfileBan.name, schema: ProfileBanSchema },
+      { name: ProfileHiddenImage.name, schema: ProfileHiddenImageSchema },
     ]),
   ],
   providers: [

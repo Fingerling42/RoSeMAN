@@ -157,21 +157,4 @@ export class SensorProfileRepository {
     );
     return res.matchedCount > 0;
   }
-
-  /** Takes one photo down in every profile that shows it. */
-  async hideImage(cid: string): Promise<number> {
-    const res = await this.model.updateMany(
-      { images: cid },
-      { $addToSet: { hidden_images: cid } },
-    );
-    return res.matchedCount;
-  }
-
-  async unhideImage(cid: string): Promise<number> {
-    const res = await this.model.updateMany(
-      { hidden_images: cid },
-      { $pull: { hidden_images: cid } },
-    );
-    return res.matchedCount;
-  }
 }

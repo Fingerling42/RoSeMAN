@@ -41,9 +41,9 @@ describe('shownProfile', () => {
   });
 
   it('drops a single hidden photo and keeps the rest', () => {
-    expect(
-      shownProfile({ ...base, hidden_images: ['bafyA'] }, false).images,
-    ).toEqual(['bafyB']);
+    expect(shownProfile(base, false, new Set(['bafyA'])).images).toEqual([
+      'bafyB',
+    ]);
   });
 
   it('hides every version of a banned owner', () => {

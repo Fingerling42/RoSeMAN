@@ -19,7 +19,8 @@ import { ProfileModerationRepository } from '../database/repositories/profile-mo
 import { SensorProfileRepository } from '../database/repositories/sensor-profile.repository.js';
 import { ProfileReportDto } from './dto/profile-report.dto.js';
 import { KuboClient } from './kubo-client.js';
-import { shownProfile } from './profile-visibility.js';
+import type { SensorProfile } from '../database/schemas/sensor-profile.schema.js';
+import { shownProfile, type ShownProfile } from './profile-visibility.js';
 import { ReportLimiter } from './report-limiter.js';
 
 export interface SensorProfileView {
@@ -104,7 +105,7 @@ export class ProfileController {
   ): Promise<{ result: SensorProfileView | null }> {
     const p = await this.profiles.findBySensor(sensorId);
     if (!p) return { result: null };
-    const shown = shownProfile(p, await this.moderation.isBanned(p.owner));
+    const shown = await this.shown(p);
     return {
       result: {
         sensor_id: p.sensor_id,
@@ -129,9 +130,7 @@ export class ProfileController {
     @Req() req: Request,
   ): Promise<{ result: 'ok' }> {
     const p = await this.profiles.findBySensor(sensorId);
-    const shown = p
-      ? shownProfile(p, await this.moderation.isBanned(p.owner))
-      : null;
+    const shown = p ? await this.shown(p) : null;
     if (!p?.ready_cid || !shown || (!shown.description && !shown.images.length))
       throw new NotFoundException();
     const image = body.image ?? null;
@@ -151,9 +150,17 @@ export class ProfileController {
     return { result: 'ok' };
   }
 
+  private async shown(p: SensorProfile): Promise<ShownProfile> {
+    return shownProfile(
+      p,
+      await this.moderation.isBanned(p.owner),
+      await this.moderation.hiddenAmong(p.images ?? []),
+    );
+  }
+
   private async isShownImage(cid: string): Promise<boolean> {
     for (const p of await this.profiles.findShowingImage(cid)) {
-      const shown = shownProfile(p, await this.moderation.isBanned(p.owner));
+      const shown = await this.shown(p);
       if (shown.images.includes(cid)) return true;
     }
     return false;
@@ -167,8 +174,6 @@ export class ProfileController {
     image: string | null,
     details: string,
   ): Promise<void> {
-    const url = this.config.get<string>('profile.reportWebhook', '');
-    if (!url) return;
     const site = this.config.get<string>(
       'profile.siteUrl',
       'https://sensors.social',
@@ -176,28 +181,72 @@ export class ProfileController {
     const text = [
       `Profile report ${id}: ${reason}${image ? ' (one photo)' : ''}`,
       `${site}/?provider=remote&sensor=${encodeURIComponent(sensorId)}`,
-      details ? `Comment: ${details}` : '',
+      // The comment is the reporter's text: one line, no control characters, quoted, and kept
+      // apart from the command, which is built only from the stored sensor id and a shown CID.
+      details ? `Comment (from the reporter): "${oneLine(details)}"` : '',
       `Take down: npm run moderate -- ${image ? `hide-image ${image}` : `hide ${sensorId}`}`,
     ]
       .filter(Boolean)
       .join('\n');
+    const url = this.config.get<string>('profile.reportWebhook', '');
+    if (url) await this.post(url, { text }, {});
+    const room = this.config.get<string>('profile.reportMatrixRoom', '');
+    const token = this.config.get<string>('profile.reportMatrixToken', '');
+    if (room && token) {
+      const hs = this.config.get<string>(
+        'profile.reportMatrixHomeserver',
+        'https://matrix.robonomics.network',
+      );
+      await this.post(
+        `${hs}/_matrix/client/v3/rooms/${encodeURIComponent(room)}/send/m.room.message/report-${id}`,
+        { msgtype: 'm.notice', body: text },
+        { Authorization: `Bearer ${token}` },
+        'PUT',
+      );
+    }
+  }
+
+  private async post(
+    url: string,
+    body: unknown,
+    headers: Record<string, string>,
+    method = 'POST',
+  ): Promise<void> {
     try {
       const r = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text }),
+        method,
+        headers: { 'Content-Type': 'application/json', ...headers },
+        body: JSON.stringify(body),
         signal: AbortSignal.timeout(10_000),
       });
-      if (!r.ok) this.logger.warn(`report webhook answered ${r.status}`);
+      if (!r.ok) this.logger.warn(`report notification answered ${r.status}`);
     } catch (e) {
-      this.logger.warn(`report webhook failed: ${(e as Error).message}`);
+      this.logger.warn(`report notification failed: ${(e as Error).message}`);
     }
   }
 }
 
-/** The client address behind our reverse proxy (first X-Forwarded-For hop), for rate limiting only. */
+/** The client address for rate limiting only: the right-most X-Forwarded-For entry, the one our
+ * reverse proxy appended (a client can put anything in the entries to the left of it). */
 function clientOf(req: Request): string {
   const fwd = req.headers['x-forwarded-for'];
-  const first = (Array.isArray(fwd) ? fwd[0] : fwd)?.split(',')[0]?.trim();
-  return first || req.ip || 'unknown';
+  const last = (Array.isArray(fwd) ? fwd.join(',') : fwd)
+    ?.split(',')
+    .pop()
+    ?.trim();
+  return last || req.ip || 'unknown';
+}
+
+/** Control characters and line breaks become spaces, double quotes single ones. */
+function oneLine(text: string): string {
+  return Array.from(text, (ch) => {
+    const c = ch.codePointAt(0) ?? 0;
+    if (c < 0x20 || (c >= 0x7f && c <= 0x9f) || c === 0x2028 || c === 0x2029)
+      return ' ';
+    return ch === '"' ? "'" : ch;
+  })
+    .join('')
+    .replace(/ {2,}/g, ' ')
+    .trim()
+    .slice(0, 300);
 }

@@ -6,14 +6,14 @@ function repos() {
   const profiles = {
     hide: jest.fn().mockResolvedValue({ ready_cid: 'bafyV1' }),
     unhide: jest.fn().mockResolvedValue(true),
-    hideImage: jest.fn().mockResolvedValue(1),
-    unhideImage: jest.fn().mockResolvedValue(1),
   };
   const moderation = {
     resolve: jest.fn().mockResolvedValue(2),
     ban: jest.fn(),
     unban: jest.fn().mockResolvedValue(true),
     listReports: jest.fn().mockResolvedValue([]),
+    hideImage: jest.fn(),
+    unhideImage: jest.fn().mockResolvedValue(true),
   };
   return { profiles, moderation };
 }
@@ -54,5 +54,16 @@ describe('moderate CLI', () => {
     const { moderation, out } = await run(['reports']);
     expect(moderation.listReports).toHaveBeenCalledWith(true);
     expect(out).toEqual(['No open reports.']);
+  });
+  it('hides a photo everywhere by its CIDv1, whatever form the moderator pasted', async () => {
+    const { code, moderation } = await run([
+      'hide-image',
+      'QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG',
+    ]);
+    expect(code).toBe(0);
+    expect(moderation.hideImage).toHaveBeenCalledWith(
+      'bafybeie5nqv6kd3qnfjupgvz34woh3oksc3iau6abmyajn7qvtf6d2ho34',
+    );
+    expect((await run(['hide-image', 'not-a-cid'])).code).toBe(2);
   });
 });
