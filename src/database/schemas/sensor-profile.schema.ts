@@ -65,6 +65,17 @@ export class SensorProfile {
 
   @Prop({ type: [String], default: [] })
   images!: string[];
+
+  /** Moderation: the profile version taken down. A newer version from the owner is shown again. */
+  @Prop({ type: String, default: null })
+  hidden_cid!: string | null;
+
+  @Prop({ type: String, default: null })
+  hidden_reason!: string | null;
+
+  /** Moderation: single photos taken down, whatever version they appear in. */
+  @Prop({ type: [String], default: [] })
+  hidden_images!: string[];
 }
 
 export const SensorProfileSchema = SchemaFactory.createForClass(SensorProfile);

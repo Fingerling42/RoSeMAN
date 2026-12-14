@@ -44,6 +44,12 @@ import { SensorLocationRepository } from './repositories/sensor-location.reposit
 import { StoryRepository } from './repositories/story.repository.js';
 import { SensorProfileRepository } from './repositories/sensor-profile.repository.js';
 import { SubscriptionRepository } from './repositories/subscription.repository.js';
+import { ProfileModerationRepository } from './repositories/profile-moderation.repository.js';
+import { ProfileBan, ProfileBanSchema } from './schemas/profile-ban.schema.js';
+import {
+  ProfileReport,
+  ProfileReportSchema,
+} from './schemas/profile-report.schema.js';
 
 /**
  * Глобальный модуль базы данных.
@@ -66,6 +72,8 @@ import { SubscriptionRepository } from './repositories/subscription.repository.j
       { name: Story.name, schema: StorySchema },
       { name: SensorProfile.name, schema: SensorProfileSchema },
       { name: Subscription.name, schema: SubscriptionSchema },
+      { name: ProfileReport.name, schema: ProfileReportSchema },
+      { name: ProfileBan.name, schema: ProfileBanSchema },
     ]),
   ],
   providers: [
@@ -80,6 +88,7 @@ import { SubscriptionRepository } from './repositories/subscription.repository.j
     StoryRepository,
     SensorProfileRepository,
     SubscriptionRepository,
+    ProfileModerationRepository,
   ],
   exports: [
     CpsAnchorRepository,
@@ -93,6 +102,7 @@ import { SubscriptionRepository } from './repositories/subscription.repository.j
     StoryRepository,
     SensorProfileRepository,
     SubscriptionRepository,
+    ProfileModerationRepository,
   ],
 })
 export class DatabaseModule {}

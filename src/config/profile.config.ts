@@ -32,4 +32,10 @@ export default registerAs('profile', () => ({
   maxImageBytes: int(process.env.PROFILE_MAX_IMAGE_BYTES, 1536 * 1024),
   maxImages: int(process.env.PROFILE_MAX_IMAGES, 3),
   maxDescriptionChars: int(process.env.PROFILE_MAX_DESCRIPTION, 500),
+  /** Reports about profiles: each one is POSTed here as {"text": …} (e.g. a Matrix hookshot
+   * generic webhook into the moderators' room). Empty: reports are only stored. */
+  reportWebhook: process.env.PROFILE_REPORT_WEBHOOK || '',
+  reportsPerHour: int(process.env.PROFILE_REPORTS_PER_HOUR, 10),
+  /** Where a moderator opens the sensor, for the notification text. */
+  siteUrl: (process.env.PROFILE_SITE_URL || 'https://sensors.social').replace(/\/+$/, ''),
 }));

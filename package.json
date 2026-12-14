@@ -19,6 +19,7 @@
     "start:polkadot": "npm run build && DOTENV_CONFIG_PATH=.env.polkadot node dist/main",
     "start:dev:polkadot": "DOTENV_CONFIG_PATH=.env.polkadot nest start --watch",
     "sync-indexes": "npm run build && node dist/scripts/sync-indexes.js",
+    "moderate": "npm run build && node dist/scripts/moderate.js",
     "backfill-sensor-latest": "npm run build && node dist/scripts/backfill-sensor-latest.js",
     "gov-source": "npm run build && node dist/scripts/gov-source.js",
     "feeds-migrate": "npm run build && node dist/scripts/feeds-migrate.js",
