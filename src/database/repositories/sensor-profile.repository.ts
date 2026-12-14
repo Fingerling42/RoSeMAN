@@ -127,11 +127,34 @@ export class SensorProfileRepository {
     return this.model.findOne({ sensor_id: sensorId }).lean().exec();
   }
 
-  /** True when the CID is an image of a profile that is currently shown. */
-  async isShownImage(cid: string): Promise<boolean> {
-    return (
-      (await this.model.exists({ images: cid, ready_cid: { $ne: null } })) !==
-      null
+  /** Profiles whose shown version holds this image (moderation decides if it is visible). */
+  async findShowingImage(cid: string): Promise<SensorProfile[]> {
+    return this.model
+      .find({ images: cid, ready_cid: { $ne: null } })
+      .lean<SensorProfile[]>()
+      .exec();
+  }
+
+  /** Takes the shown version down; returns null when the sensor has no shown profile. */
+  async hide(
+    sensorId: string,
+    reason: string | null,
+  ): Promise<SensorProfile | null> {
+    return this.model
+      .findOneAndUpdate(
+        { sensor_id: sensorId, ready_cid: { $ne: null } },
+        [{ $set: { hidden_cid: '$ready_cid', hidden_reason: reason } }],
+        { new: true },
+      )
+      .lean<SensorProfile>()
+      .exec();
+  }
+
+  async unhide(sensorId: string): Promise<boolean> {
+    const res = await this.model.updateOne(
+      { sensor_id: sensorId },
+      { $set: { hidden_cid: null, hidden_reason: null } },
     );
+    return res.matchedCount > 0;
   }
 }
